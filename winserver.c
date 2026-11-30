@@ -29,8 +29,14 @@ static HANDLE mutex, binary_semaphore;
 static unsigned long long counter = 0;
 
 // Thread-local: client threads report errors concurrently, and a single
-// shared buffer would let one thread's message overwrite another's
-static __thread char error_message[1024];
+// shared buffer would let one thread's message overwrite another's.
+// __thread is a GCC/Clang extension that MSVC rejects, so use MSVC's spelling there
+#ifdef _MSC_VER
+#define THREAD_LOCAL __declspec(thread)
+#else
+#define THREAD_LOCAL __thread
+#endif
+static THREAD_LOCAL char error_message[1024];
 
 typedef struct sock_info {
     SOCKET          client_socket;
@@ -159,6 +165,7 @@ close_client:
  */
 static void signal_handler(int signum)
 {
+    (void) signum;
     if (closesocket(server_socket) < 0) {
         fprintf(stderr, "closesocket: %s\n", StrGetLastError(WSAGetLastError()));
     }
