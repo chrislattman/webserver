@@ -5,6 +5,7 @@ import java.io.InputStreamReader;
 import java.io.PrintWriter;
 import java.net.Inet4Address;
 import java.net.InetAddress;
+import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.net.SocketException;
@@ -14,6 +15,7 @@ import java.text.SimpleDateFormat;
 // import java.util.concurrent.Semaphore;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.Date;
+import java.util.Locale;
 import java.util.TimeZone;
 
 /**
@@ -90,24 +92,29 @@ public class Server {
                 // to write a byte array to a socket
                 out = new PrintWriter(this.clientSocket.getOutputStream(), true);
 
-                out.println("HTTP/1.1 200 OK\r");
+                // print with explicit "\r\n" rather than println: println
+                // appends the platform line separator, which is "\r\n" on
+                // Windows and would make every line end in "\r\r\n"
+                out.print("HTTP/1.1 200 OK\r\n");
 
-                currentTime = new SimpleDateFormat("'Date: 'EEE, d MMM yyyy HH:mm:ss z");
+                // Locale.US so day/month names are always English, and dd so
+                // the day always has 2 digits, as HTTP dates require
+                currentTime = new SimpleDateFormat("'Date: 'EEE, dd MMM yyyy HH:mm:ss 'GMT'", Locale.US);
                 currentTime.setTimeZone(TimeZone.getTimeZone("GMT"));
-                out.println(currentTime.format(new Date()) + "\r");
+                out.print(currentTime.format(new Date()) + "\r\n");
 
-                out.println("Server: Web Server\r");
-                out.println("Last-Modified: Thu, 4 Apr 2024 16:45:18 GMT\r");
-                out.println("Accept-Ranges: bytes\r");
+                out.print("Server: Web Server\r\n");
+                out.print("Last-Modified: Thu, 04 Apr 2024 16:45:18 GMT\r\n");
+                out.print("Accept-Ranges: bytes\r\n");
 
                 content = new StringBuilder();
                 content.append("What's up? This server was written in Java. Your IP address is ");
                 content.append(this.clientSocket.getInetAddress().getHostAddress());
                 content.append("\r\n");
 
-                out.println("Content-Length: " + content.length() + "\r");
-                out.println("Content-Type: text/html\r");
-                out.println("\r");
+                out.print("Content-Length: " + content.length() + "\r\n");
+                out.print("Content-Type: text/html\r\n");
+                out.print("\r\n");
                 out.print(content.toString());
 
                 out.close(); // same effect as clientSocket.shutdownOutput()
@@ -160,9 +167,19 @@ public class Server {
             e.printStackTrace();
         }
 
-        int portNumber = 0;
+        // Use the argument only if it's a whole number in [10000, 65535];
+        // anything else (including values that used to wrap around via
+        // & 65535, or non-numbers) falls back to the default port
+        int portNumber = PORT_NUMBER;
         if (args.length == 1) {
-            portNumber = Integer.parseInt(args[0]) & 65535;
+            try {
+                int parsed = Integer.parseInt(args[0]);
+                if (parsed >= 10000 && parsed <= 65535) {
+                    portNumber = parsed;
+                }
+            } catch (NumberFormatException e) {
+                // keep the default port
+            }
         }
 
         mutex = new ReentrantLock();
@@ -170,14 +187,12 @@ public class Server {
 
         ServerSocket serverSocket = null;
         try {
-            if (portNumber >= 10000) {
-                serverSocket = new ServerSocket(portNumber, Integer.MAX_VALUE,
-                    InetAddress.getLoopbackAddress()); // InetAddress.getByName("127.0.0.1") or InetAddress.getByName("::1") for IPv6
-            } else {
-                serverSocket = new ServerSocket(PORT_NUMBER, Integer.MAX_VALUE,
-                    InetAddress.getLoopbackAddress()); // InetAddress.getByName("127.0.0.1") or InetAddress.getByName("::1") for IPv6
-            }
+            // SO_REUSEADDR only has an effect if it's set before binding, so
+            // create the socket unbound, set it, then bind
+            serverSocket = new ServerSocket();
             serverSocket.setReuseAddress(true);
+            serverSocket.bind(new InetSocketAddress(InetAddress.getLoopbackAddress(), portNumber),
+                Integer.MAX_VALUE); // InetAddress.getByName("127.0.0.1") or InetAddress.getByName("::1") for IPv6
             Socket clientSocket;
             while (true) {
                 // To connect to a server:

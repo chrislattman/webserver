@@ -60,7 +60,7 @@ void HandleRequest(TcpClient client)
     serverMessage += "Date: " + DateTime.UtcNow.ToString("R") + "\r\n";
 
     serverMessage += "Server: Web Server\r\n";
-    serverMessage += "Last-Modified: Thu, 4 Apr 2024 16:45:18 GMT\r\n";
+    serverMessage += "Last-Modified: Thu, 04 Apr 2024 16:45:18 GMT\r\n";
     serverMessage += "Accept-Ranges: bytes\r\n";
 
     StringBuilder content = new();
@@ -123,21 +123,15 @@ catch (SocketException e)
     Console.WriteLine("Dns.GetHostAddresses: " + e.Message);
 }
 
-int portNumber = 0;
-if (args.Length == 1)
+// Use the argument only if it's a whole number in [10000, 65535];
+// anything else falls back to the default port
+int portNumber = PORT_NUMBER;
+if (args.Length == 1 && int.TryParse(args[0], out int parsed) && parsed >= 10000 && parsed <= 65535)
 {
-    portNumber = int.Parse(args[0]) & 65535;
+    portNumber = parsed;
 }
 
-TcpListener listener;
-if (portNumber > 10000)
-{
-    listener = new(IPAddress.Loopback, portNumber); // IPAddress.IPv6Loopback for IPv6
-}
-else
-{
-    listener = new(IPAddress.Loopback, PORT_NUMBER); // IPAddress.IPv6Loopback for IPv6
-}
+TcpListener listener = new(IPAddress.Loopback, portNumber); // IPAddress.IPv6Loopback for IPv6
 
 try
 {

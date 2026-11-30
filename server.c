@@ -61,6 +61,7 @@ static void *client_handler(void *arg)
     int client_socket;
     struct in_addr client_address;
     time_t curr_time;
+    struct tm tm_buf;
     ssize_t n;
 
     // Each thread gets its own copy of sock_info, so the main loop can't
@@ -108,11 +109,12 @@ static void *client_handler(void *arg)
     strcpy(server_message, "HTTP/1.1 200 OK\r\n");
 
     curr_time = time(NULL);
-    strftime(date, 64, "Date: %a, %d %b %Y %X GMT\r\n", gmtime(&curr_time));
+    // gmtime_r, not gmtime: gmtime returns a buffer shared by every thread
+    strftime(date, 64, "Date: %a, %d %b %Y %X GMT\r\n", gmtime_r(&curr_time, &tm_buf));
     strcat(server_message, date);
 
     strcat(server_message, "Server: Web Server\r\n");
-    strcat(server_message, "Last-Modified: Thu, 4 Apr 2024 16:45:18 GMT\r\n");
+    strcat(server_message, "Last-Modified: Thu, 04 Apr 2024 16:45:18 GMT\r\n");
     strcat(server_message, "Accept-Ranges: bytes\r\n");
 
     strcpy(content, "What's up? This server was written in POSIX C. Your IP address is ");
@@ -148,10 +150,10 @@ close_client:
  */
 static void signal_handler(__attribute__((unused)) int signum)
 {
-    if (close(server_socket) < 0) {
-        fprintf(stderr, "close: %s\n", strerror(errno));
-    }
-    exit(0);
+    // Only async-signal-safe functions are allowed here: close and _exit are,
+    // but fprintf and exit aren't
+    close(server_socket);
+    _exit(0);
 }
 
 /**
@@ -232,7 +234,16 @@ int main(int argc, char *argv[])
     }
 
     if (argc == 2) {
-        port_number = (unsigned short) atoi(argv[1]);
+        // strtol instead of atoi + a cast to unsigned short, which silently
+        // wrapped values like 75536 around to 10000. Anything that isn't a
+        // whole number in [10000, 65535] falls back to the default port.
+        char *end;
+        long parsed;
+        errno = 0;
+        parsed = strtol(argv[1], &end, 10);
+        if (errno == 0 && end != argv[1] && *end == '\0' && parsed >= 10000 && parsed <= 65535) {
+            port_number = (unsigned short) parsed;
+        }
     }
 
 // #ifdef __linux__

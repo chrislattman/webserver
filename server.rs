@@ -3,7 +3,6 @@ use std::{
     io::{self, BufRead, BufReader, Read, Write},
     net::{Shutdown, TcpListener, TcpStream, ToSocketAddrs},
     process::Command,
-    str::from_utf8,
     sync::Mutex,
     thread::spawn,
     time::Duration,
@@ -72,7 +71,7 @@ fn handle_request(mut stream: &TcpStream) -> io::Result<()> {
     server_message += &format!("Date: {date} GMT\r\n");
 
     server_message += "Server: Web Server\r\n";
-    server_message += "Last-Modified: Thu, 4 Apr 2024 16:45:18 GMT\r\n";
+    server_message += "Last-Modified: Thu, 04 Apr 2024 16:45:18 GMT\r\n";
     server_message += "Accept-Ranges: bytes\r\n";
 
     let client_address = stream.peer_addr()?.ip();
@@ -96,37 +95,47 @@ fn main() {
         // _ => println!("Unknown protocol."),
     }
 
-    let output = Command::new("date").output().unwrap().stdout;
-    let date = from_utf8(&output).unwrap();
-    print!("Current time: {date}");
-
-    let ipaddrs = "www.google.com:443".to_socket_addrs().unwrap();
-    println!("IPv4 addresses associated with www.google.com:");
-    for res in ipaddrs {
-        if res.is_ipv4() {
-            println!("{}", res.to_string().replace(":443", ""));
-        }
+    // These are informational, so report failures instead of panicking
+    match Command::new("date").output() {
+        Ok(output) => print!("Current time: {}", String::from_utf8_lossy(&output.stdout)),
+        Err(e) => eprintln!("date: {e}"),
     }
 
+    match "www.google.com:443".to_socket_addrs() {
+        Ok(ipaddrs) => {
+            println!("IPv4 addresses associated with www.google.com:");
+            for res in ipaddrs {
+                if res.is_ipv4() {
+                    println!("{}", res.ip());
+                }
+            }
+        }
+        Err(e) => eprintln!("to_socket_addrs: {e}"),
+    }
+
+    // Use the argument only if it's a whole number in [10000, 65535];
+    // anything else (including values over 65535, which used to panic)
+    // falls back to the default port
     let mut port_number: u16 = 0;
     let args: Vec<_> = args().collect();
     if args.len() == 2 {
-        let args1 = &args[1];
-        port_number = args1.parse().unwrap();
+        port_number = args[1].parse().unwrap_or(0);
     }
 
     // To connect to a server:
     // let sock = TcpStream::connect("127.0.0.1:5000").unwrap();
-    let listener = if port_number >= 10000 {
-        // No default way of setting SO_REUSEADDR
-        // See https://docs.rs/socket2/latest/socket2/
-        // "[::1]:" for IPv6
-        TcpListener::bind("127.0.0.1:".to_owned() + &port_number.to_string()).unwrap()
-    } else {
-        // No default way of setting SO_REUSEADDR
-        // See https://docs.rs/socket2/latest/socket2/
-        // "[::1]:" for IPv6
-        TcpListener::bind("127.0.0.1:".to_owned() + &PORT_NUMBER.to_string()).unwrap()
+    if port_number < 10000 {
+        port_number = PORT_NUMBER;
+    }
+    // No default way of setting SO_REUSEADDR
+    // See https://docs.rs/socket2/latest/socket2/
+    // "[::1]:" for IPv6
+    let listener = match TcpListener::bind(("127.0.0.1", port_number)) {
+        Ok(listener) => listener,
+        Err(e) => {
+            eprintln!("bind: {e}");
+            std::process::exit(1);
+        }
     };
 
     for incoming_stream in listener.incoming() {

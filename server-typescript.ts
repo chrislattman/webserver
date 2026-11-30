@@ -56,7 +56,7 @@ function sendResponse(socket: Socket) {
     serverMessage += `Date: ${now.toUTCString()}\r\n`;
 
     serverMessage += "Server: Web Server\r\n";
-    serverMessage += "Last-Modified: Thu, 4 Apr 2024 16:45:18 GMT\r\n";
+    serverMessage += "Last-Modified: Thu, 04 Apr 2024 16:45:18 GMT\r\n";
     serverMessage += "Accept-Ranges: bytes\r\n"
 
     let content = `What's up? This server was written in TypeScript (Node.js). Your IP address is ${socket.remoteAddress}\r\n`;
@@ -101,7 +101,13 @@ function main() {
 
     let portNumber = 0;
     if (process.argv.length == 3) {
-        portNumber = parseInt(process.argv[2]) & 65535;
+        // Use the argument only if it's a whole number in [10000, 65535];
+        // anything else (it used to wrap around via & 65535) falls back to
+        // the default port
+        const parsed = Number(process.argv[2]);
+        if (Number.isInteger(parsed) && parsed >= 10000 && parsed <= 65535) {
+            portNumber = parsed;
+        }
     }
 
     // To connect to a server:
@@ -142,6 +148,12 @@ function main() {
             sendResponse(socket);
         };
         socket.on("data", (chunk: Buffer) => {
+            // Once the request line has been handled, ignore anything else the
+            // client sends; otherwise a client that keeps streaming (and so
+            // never hits the idle timeout) grows this buffer without limit
+            if (handled) {
+                return;
+            }
             client_message_bytes = Buffer.concat([client_message_bytes, chunk]);
             if (client_message_bytes.includes("\r\n") || client_message_bytes.length >= 4096) {
                 handleRequest();

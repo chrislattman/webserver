@@ -83,7 +83,7 @@ func handleConnection(conn net.Conn) {
 	serverMessage += "Date: " + strings.Replace(date, "UTC", "GMT\r\n", 1)
 
 	serverMessage += "Server: Web Server\r\n"
-	serverMessage += "Last-Modified: Thu, 4 Apr 2024 16:45:18 GMT\r\n"
+	serverMessage += "Last-Modified: Thu, 04 Apr 2024 16:45:18 GMT\r\n"
 	serverMessage += "Accept-Ranges: bytes\r\n"
 
 	content := "What's up? This server was written in Go. Your IP address is " + fullAddress[:lastIndex] + "\r\n"
@@ -133,15 +133,21 @@ func main() {
 	}
 	fmt.Println("IPv4 addresses associated with www.google.com:")
 	for _, res := range ipaddrs {
-		if len(res) < 16 {
+		// Check the parsed address, not the string length: short IPv6
+		// addresses like "::1" are under 16 characters too
+		if ip := net.ParseIP(res); ip != nil && ip.To4() != nil {
 			fmt.Println(res)
 		}
 	}
 
 	var portNumber = 0
 	if len(os.Args) == 2 {
-		portNumber, _ = strconv.Atoi(os.Args[1])
-		portNumber &= 65535
+		// Use the argument only if it's a whole number in [10000, 65535];
+		// anything else (it used to wrap around via &= 65535) falls back to
+		// the default port
+		if parsed, err := strconv.Atoi(os.Args[1]); err == nil && parsed <= 65535 {
+			portNumber = parsed
+		}
 	}
 
 	// channel = make(chan bool, 1) // creating a channel to work like a binary semaphore
@@ -157,8 +163,9 @@ func main() {
 		ln, err = net.Listen("tcp", "127.0.0.1:"+fmt.Sprint(PORT_NUMBER))
 	}
 	if err != nil {
+		// ln is nil here, so don't goto shutdown (ln.Close() would panic)
 		fmt.Println("net.Listen:", err)
-		goto shutdown
+		os.Exit(1)
 	}
 	signal.Notify(signalChannel, syscall.SIGINT)
 	go func() {

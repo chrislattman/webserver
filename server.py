@@ -6,7 +6,10 @@ import sys
 import time
 from threading import Lock, Semaphore, Thread
 from traceback import print_exception
-from typing_extensions import override
+try:
+    from typing import override  # Python 3.12+
+except ImportError:
+    from typing_extensions import override  # older Pythons need this package
 
 INT_MAX = 2147483647
 PORT_NUMBER = 8080
@@ -98,7 +101,7 @@ def send_response(client_socket: socket.socket, client_address: str) -> None:
     server_message += time.strftime(format_string, time.gmtime())
 
     server_message += "Server: Web Server\r\n"
-    server_message += "Last-Modified: Thu, 4 Apr 2024 16:45:18 GMT\r\n"
+    server_message += "Last-Modified: Thu, 04 Apr 2024 16:45:18 GMT\r\n"
     server_message += "Accept-Ranges: bytes\r\n"
 
     content = f"What's up? This server was written in Python. Your IP address is {client_address}\r\n"
@@ -146,9 +149,11 @@ def main() -> None:
     except socket.gaierror as e:
         print("getaddrinfo:", e)
 
-    port_number = 0
-    if len(sys.argv) == 2:
-        port_number = int(sys.argv[1]) & 65535
+    # Use the argument only if it's a whole number in [10000, 65535];
+    # anything else falls back to the default port
+    port_number = PORT_NUMBER
+    if len(sys.argv) == 2 and sys.argv[1].isdigit() and 10000 <= int(sys.argv[1]) <= 65535:
+        port_number = int(sys.argv[1])
 
     global mutex, binary_semaphore
     mutex = Lock()
